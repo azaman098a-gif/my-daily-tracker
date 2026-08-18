@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#202124">
+<link rel="manifest" href="manifest.json">
+<title>My Daily Tracker</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f4f5f7;color:#202124}
+.app{max-width:520px;margin:auto;min-height:100vh;background:white;padding:18px}
+h1{font-size:25px;margin:4px 0 2px}.sub{color:#777;font-size:14px;margin-bottom:18px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.card{padding:14px;border-radius:16px;background:#f5f6f8}.num{font-size:25px;font-weight:750}.label{font-size:13px;color:#666}
+.calendar{margin-top:18px}.calhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.calhead button{border:0;background:#eee;border-radius:10px;width:38px;height:34px;font-size:18px}
+.month{font-weight:700}.week,.days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.week div{text-align:center;color:#888;font-size:12px;padding:5px 0}.day{min-height:55px;border:1px solid #eee;border-radius:12px;padding:5px;cursor:pointer;position:relative;background:#fff}.day:hover{background:#f8f8f8}.day.muted{color:#bbb;background:#fafafa}.day.today{border:2px solid #333}.day .date{font-size:13px}.marks{display:flex;gap:2px;margin-top:5px;font-size:14px}.selected{outline:2px solid #777}
+.legend{display:flex;gap:15px;font-size:12px;color:#666;margin:12px 2px}
+button{font-family:inherit;cursor:pointer}.save{width:100%;border:0;border-radius:14px;padding:13px;background:#202124;color:white;font-size:16px;font-weight:700;margin-top:12px}
+.panel{margin-top:15px;padding:16px;border-radius:16px;background:#f6f7f9}.panel h2{font-size:17px;margin:0 0 12px}.row{display:flex;gap:8px;margin-bottom:10px}.toggle{flex:1;padding:11px;border:1px solid #ddd;background:white;border-radius:12px}.toggle.active{background:#202124;color:white;border-color:#202124}.field{width:100%;padding:11px;border:1px solid #ddd;border-radius:12px;font-size:14px}
+.note{width:100%;min-height:70px;resize:vertical}.empty{height:0;overflow:hidden}
+.danger{background:#fff0f0;color:#b42318;border:1px solid #ffd4d4}
+@media(min-width:521px){body{padding:20px 0}.app{border-radius:24px;box-shadow:0 8px 35px #0001}}
+
+.badges{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.badge{padding:14px;border:1px solid #e5e5e5;border-radius:16px;background:#fff;text-align:center}
+.badge.locked{opacity:.4;filter:grayscale(1)}
+.badge .icon{font-size:32px}.badge .name{font-weight:750;margin-top:4px}.badge .desc{font-size:12px;color:#777;margin-top:2px}
+.install{display:none;width:100%;border:0;border-radius:14px;padding:12px;background:#202124;color:#fff;font-weight:700;margin:12px 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <button id="installBtn" class="install">📲 ติดตั้งแอปลงมือถือ</button>
+  <h1>My Daily Tracker</h1>
+  <div class="sub">บันทึกการออกกำลังกายและเป้าหมายส่วนตัว</div>
+
+  <div class="stats">
+    <div class="card"><div class="num" id="streak">0</div><div class="label">🔥 งดต่อเนื่อง</div></div>
+    <div class="card"><div class="num" id="bestStreak">0</div><div class="label">🏆 สถิติสูงสุด</div></div>
+    <div class="card"><div class="num" id="goalCount">0</div><div class="label">✓ วันที่งดได้เดือนนี้</div></div>
+    <div class="card"><div class="num" id="exerciseCount">0</div><div class="label">🏋️ วันออกกำลังกายเดือนนี้</div></div>
+  </div>
+
+  <div class="calendar">
+    <div class="calhead">
+      <button onclick="changeMonth(-1)">‹</button><div class="month" id="monthTitle"></div><button onclick="changeMonth(1)">›</button>
+    </div>
+    <div class="week"><div>อา</div><div>จ</div><div>อ</div><div>พ</div><div>พฤ</div><div>ศ</div><div>ส</div></div>
+    <div class="days" id="days"></div>
+    <div class="legend"><span>🏋️ ออกกำลัง</span><span>✓ ทำตามเป้าหมาย</span></div>
+  </div>
+
+
+  <div class="panel">
+    <h2>🏆 เหรียญรางวัล</h2>
+    <div id="achievements" class="badges"></div>
+  </div>
+
+  <div class="panel" id="panel">
+    <h2 id="selectedTitle">เลือกวันที่ในปฏิทิน</h2>
+    <div id="editor" class="empty"></div>
+  </div>
+</div>
+
+<script>
+const KEY="myDailyTracker_v1";
+let data=JSON.parse(localStorage.getItem(KEY)||"{}");
+let view=new Date(); view.setHours(0,0,0,0);
+let selected=null;
+
+function key(d){return d.toISOString().slice(0,10)}
+function save(){localStorage.setItem(KEY,JSON.stringify(data)); render(); if(selected) openDay(selected)}
+function thaiMonth(d){return d.toLocaleDateString("th-TH",{month:"long",year:"numeric"})}
+
+function render(){
+ document.getElementById("monthTitle").textContent=thaiMonth(view);
+ const y=view.getFullYear(),m=view.getMonth();
+ const first=new Date(y,m,1), last=new Date(y,m+1,0);
+ const start=first.getDay(), total=last.getDate();
+ let html="";
+ for(let i=0;i<start;i++) html+='<div class="day muted"></div>';
+ for(let n=1;n<=total;n++){
+   const d=new Date(y,m,n); const k=key(d), x=data[k]||{};
+   const today=key(new Date())===k;
+   const sel=selected===k?" selected":"";
+   html+=`<div class="day${today?" today":""}${sel}" onclick="openDay('${k}')">
+      <div class="date">${n}</div><div class="marks">${x.exercise?"🏋️":""}${x.goal?"✓":(x.goal===false?"✕":"")}</div>
+   </div>`;
+ }
+ document.getElementById("days").innerHTML=html;
+ let count=0; for(const k in data){if(k.slice(0,7)===key(view).slice(0,7)&&data[k].exercise)count++}
+ document.getElementById("exerciseCount").textContent=count;
+ let goals=0;
+ for(const k in data){if(k.slice(0,7)===key(view).slice(0,7)&&data[k].goal)goals++}
+ document.getElementById("goalCount").textContent=goals;
+ document.getElementById("streak").textContent=calcStreak();
+ document.getElementById("bestStreak").textContent=calcBestStreak();
+ renderAchievements();
+}
+function calcStreak(){
+ let d=new Date(); d.setHours(0,0,0,0); let n=0;
+ while(data[key(d)]?.goal){n++;d.setDate(d.getDate()-1)}
+ return n;
+}
+function calcBestStreak(){
+ const dates=Object.keys(data).filter(k=>data[k]?.goal).sort();
+ let best=0, run=0, prev=null;
+ for(const k of dates){
+   const d=new Date(k+"T00:00:00");
+   if(prev){
+     const diff=(d-prev)/86400000;
+     run = diff===1 ? run+1 : 1;
+   }else run=1;
+   best=Math.max(best,run);
+   prev=d;
+ }
+ return best;
+}
+function markSlip(){
+ if(!selected)return;
+ data[selected]=data[selected]||{};
+ data[selected].goal=false;
+ save();
+}
+function changeMonth(n){view.setMonth(view.getMonth()+n);render()}
+function openDay(k){
+ selected=k; render();
+ const d=new Date(k+"T00:00:00"); const x=data[k]||{};
+ document.getElementById("selectedTitle").textContent=d.toLocaleDateString("th-TH",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+ document.getElementById("editor").className="";
+ document.getElementById("editor").innerHTML=`
+   <div class="row">
+    <button class="toggle ${x.exercise?"active":""}" id="ex" onclick="toggle('exercise')">🏋️ ออกกำลังกาย</button>
+    <button class="toggle ${x.goal?"active":""}" id="go" onclick="toggle('goal')">✓ งดช่วยตัวเองสำเร็จ</button>
+   </div>
+   <button class="toggle" style="width:100%;margin-bottom:10px" onclick="markSlip()">↩ บันทึกว่า “หลุด” วันนี้</button>
+   <input class="field" id="activity" placeholder="กิจกรรม เช่น วิ่ง, เวท, เดิน" value="${esc(x.activity||"")}">
+   <br><br>
+   <input class="field" id="duration" type="number" min="0" placeholder="ระยะเวลา (นาที)" value="${x.duration||""}">
+   <br><br>
+   <textarea class="field note" id="note" placeholder="บันทึกเพิ่มเติม...">${esc(x.note||"")}</textarea>
+   <button class="save" onclick="saveDay()">บันทึกวันนี้</button>
+   <button class="save danger" onclick="deleteDay()">ล้างข้อมูลวันนี้</button>`;
+}
+function toggle(type){
+ if(!selected)return;
+ data[selected]=data[selected]||{};
+ data[selected][type]=!data[selected][type];
+ openDay(selected);
+}
+function saveDay(){
+ const x=data[selected]||{};
+ x.activity=document.getElementById("activity").value.trim();
+ x.duration=document.getElementById("duration").value;
+ x.note=document.getElementById("note").value.trim();
+ if(!x.exercise&&!x.goal&&!x.activity&&!x.duration&&!x.note) delete data[selected];
+ else data[selected]=x;
+ save();
+}
+function deleteDay(){if(selected){delete data[selected];save()}}
+function esc(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+render();
+
+function renderAchievements(){
+  const best=calcBestStreak();
+  const current=calcStreak();
+  const items=[
+    ["🌱","เริ่มต้น","งดต่อเนื่อง 7 วัน",best>=7],
+    ["🔥","นักสู้","งดต่อเนื่อง 30 วัน",best>=30],
+    ["⚔️","ยอดฝีมือ","งดต่อเนื่อง 60 วัน",best>=60],
+    ["👑","จอมยุทธ","งดต่อเนื่อง 90 วัน",best>=90]
+  ];
+  document.getElementById("achievements").innerHTML=items.map(x=>
+    `<div class="badge ${x[3]?"":"locked"}"><div class="icon">${x[0]}</div><div class="name">${x[1]}</div><div class="desc">${x[2]}</div></div>`
+  ).join("");
+}
+
+renderAchievements();
+
+let deferredInstallPrompt=null;
+window.addEventListener("beforeinstallprompt",e=>{
+  e.preventDefault(); deferredInstallPrompt=e;
+  const b=document.getElementById("installBtn"); b.style.display="block";
+});
+document.getElementById("installBtn").addEventListener("click",async()=>{
+  if(!deferredInstallPrompt)return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt=null;
+  document.getElementById("installBtn").style.display="none";
+});
+if("serviceWorker" in navigator){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+}
+
+</script>
+</body>
+</html>
